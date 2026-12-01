@@ -53,12 +53,23 @@ const ft=e=>`<span class="ft" style="background:${COL[e]||"#7a8a99"}">${esc((e||
 let db=null,assets=null,U=null,me=null,first=true,pn='',docs=new Map(),logs=[],reqs=new Map(),names=new Proxy({},{get:(t,k)=>(typeof k=='string'&&k in t)?t[k]:(k=='undefined'?'':k)}),role='',trash=new Map(),recs=new Map(),usersL=[],usersN=0,sel=new Set(),tab="cur";
 const bn=m=>{$("#bn").textContent=m;$("#bn").style.display=m?"block":"none"};
 function lang(){document.documentElement.lang=L;document.documentElement.dir=L=="ar"?"rtl":"ltr";$("#lang").textContent=L=="ar"?"EN":"عربي";document.querySelectorAll("[data-t]").forEach(e=>e.textContent=t(e.dataset.t));$("#q").placeholder=t("search");$("#rn").placeholder=t("rnote");$('#ln').placeholder=t('ln');$('#lc').placeholder=t('lc');$('#un').placeholder=t('ln');$('#uc').placeholder=t('lc');$('#rcu').placeholder=t('other');$('#lg img').src=$('.logo img').src;fillCats();render()}
+let folders=new Map(),curFold='';
+const fidOf=n=>encodeURIComponent(n).replace(/%/g,'~').replace(/[!'()*]/g,'_').slice(0,150);
+const fNames=()=>[...new Set([...folders.values()].map(f=>f.name).concat([...docs.values()].map(d=>d.folder).filter(Boolean)))].sort();
+function folderBar(q){if(q)return '';const en=L=='en';
+ if(curFold){return `<div class="rc" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button class="lk" data-open="">${en?'⬅ Root':'⬅ الجذر'}</button><b>📁 ${esc(curFold)}</b>${role=='admin'?`<button class="lk" data-fdel="${esc(curFold)}" style="color:#d64545;margin-inline-start:auto">🗑 ${en?'Delete folder':'حذف المجلد'}</button>`:''}</div>`}
+ const cards=fNames().map(n=>{const c=[...docs.values()].filter(d=>!d.ref&&d.folder===n).length;return `<div class="rc" data-open="${esc(n)}" style="cursor:pointer;display:flex;gap:8px;align-items:center">📁 <b>${esc(n)}</b> <span class="pv">${c} ${en?'files':'ملفات'}</span></div>`}).join('');
+ const add=role=='admin'?`<div class="rc" style="display:flex;gap:8px;flex-wrap:wrap"><input id="fnew" placeholder="${en?'New folder name':'اسم المجلد الجديد'}" style="flex:1;min-width:160px"><button class="lk" data-fadd="1">+ ${en?'Add folder':'إضافة مجلد'}</button></div>`:'';
+ return add+cards}
+async function addFolder(n){if(role!='admin'||!n)return;if(fNames().includes(n))return bn(L=='en'?'Folder already exists':'المجلد موجود');try{const id=fidOf(n);await db.doc('fold/'+id).set({name:n,at:Date.now(),by:me});folders.set(id,{name:n,at:Date.now(),by:me});addLog('New folder',n);curFold='';render()}catch(e){bn(t('nodb'))}}
+async function delFolder(n){if(role!='admin'||!n)return;if(!confirm(L=='en'?'Delete this folder? Its files will move to the root.':'حذف المجلد؟ ستنتقل ملفاته إلى الجذر.'))return;try{for(const [id,d] of [...docs.entries()]){if(d.folder===n){const nd={...d,folder:''};await db.doc('docs/'+id).set(nd);docs.set(id,nd)}}try{await db.doc('fold/'+fidOf(n)).delete()}catch(e){}folders.delete(fidOf(n));addLog('Deleted folder',n);curFold='';render()}catch(e){bn(t('nodb'))}}
 function render(){const q=$("#q").value.toLowerCase(),all=[...docs.entries()].map(([id,d])=>({id,...d})).sort((a,b)=>b.current.at-a.current.at);
  const today=new Date().toDateString(),n=all.reduce((s,d)=>s+d.versions.length,0);
  $("#cards").innerHTML=[["c1",all.filter(d=>!d.ref).length,"#1F4E79"],["c2",[...reqs.values()].filter(x=>!x.done).length,"#e09b1a"],["c3",n+all.filter(d=>d.ref).length,"#7b4fd1"]].map(([k,v,c])=>`<div class="card" data-card="${k}" style="--c:${c};cursor:pointer;${pn==k||(k=='c2'&&tab=='req')?'outline:2px solid '+c:''}"><b>${v}</b><span>${t(k)}</span></div>`).join("");
  panel(all);document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("on",b.dataset.tab==tab));$("#rq").style.display=tab=="req"?"block":"none";$('#rc').style.display=tab=='rec'?'block':'none';$('#uf').style.display=tab=='usr'?'block':'none';$('#tab-usr').style.display=role=='admin'?'':'none';$('#who').textContent=me||'';let h="";
  if(tab=="cur"){const r=all.filter(d=>!d.ref&&d.current.name.toLowerCase().includes(q));
   h=r.length?`<table><tr><th style="width:34px"></th><th>${t("doc")}</th><th>${t("rev")}</th><th>${t("mod")}</th><th>${t("size")}</th><th></th></tr>`+r.map(d=>`<tr><td style="border-inline-start:4px solid #1e9e63"><input type="checkbox" data-sel="${esc(d.id)}" ${sel.has(d.id)?"checked":""}></td><td>${ft(d.ext)}<b>${esc(d.current.name)}</b> <span class="st ok">✔ ${t("valid")}</span>${window.metaB?metaB(d):""}</td><td>${d.current.rev?`<span class="rv">${esc(d.current.rev)}</span>`:"—"}</td><td>${fd(d.current.at)}<br><small style="color:var(--mut)">${esc(names[d.current.by]||"")}</small></td><td>${fs(d.current.size)}</td><td style="white-space:nowrap">${d.versions.length?`<span class="pv" data-hist="${esc(d.title)}" style="cursor:pointer">${d.versions.length} ${t("pv")} ›</span> `:""}<button class="lk" data-dl="${esc(d.id)}">${t("dl")}</button><button class="lk" data-meta="${esc(d.id)}"><i class="ic ic-edit"></i></button><button class="lk" data-ref="${esc(d.id)}" title="${t('refmv')}">📚</button><button class="lk" data-del="${esc(d.id)}" style="color:#d64545">🗑</button></td></tr>`).join("")+"</table>":`<div class="em">${t("ec")}</div>`}
+ if(tab=="cur")h=folderBar(q)+h;
  if(tab=="arch"){const r=all.filter(d=>d.versions.length&&(d.title+d.versions.map(v=>v.name).join()).toLowerCase().includes(q));
   h=r.length?r.map(d=>`<div class="grp ${q?"open":""}"><div class="gh">📁 ${esc(d.title)} <span class="pv">${d.versions.length} ${t("vs")}</span></div><div class="gb">${d.versions.map((v,i)=>`<div class="vr">${ft(d.ext)}<b class="st bad">✖ ${t("obsolete")}</b><span><s style="opacity:.75">${esc(v.name)}</s><br><em>${fd(v.archivedAt)} · ${fs(v.size)}${names[v.by]?" · "+esc(names[v.by]):""}</em></span><button class="lk" data-dl="${esc(d.id)}:${i}">${t("dl")}</button><button class="lk" data-rs="${esc(d.id)}:${i}">${t("rs")}</button><button class="lk" data-vdel="${esc(d.id)}:${i}" style="color:#d64545">🗑</button></div>`).join("")}</div></div>`).join(""):`<div class="em">${t("ea")}</div>`}
  if(tab=="act")h=logs.length?logs.map(l=>`<div class="lg"><b>${t(l.action)}</b> · ${esc(l.name)}<br><small style="color:var(--mut)">${fd(l.at)}</small></div>`).join(""):`<div class="em">${t("el")}</div>`;
@@ -78,7 +89,7 @@ async function addFiles(files){if(!db||!assets)return bn(t(db?"noup":"nodb"));co
   const up=await assets.upload(new Blob([await b64(f)],{type:"text/plain"}),{type:"text/plain"});
   const v={aid:up.id,name:f.name,size:f.size,hash,at:Date.now(),by:me,rev:(stem.match(REV)||[])[1]||""};
   const versions=cur?[{...cur.current,archivedAt:Date.now()},...cur.versions].slice(0,50):[];
-  const d={title,ext,current:v,versions,ref:$('#asref').checked||(cur?!!cur.ref:false)};if(cur){if(cur.code)d.code=cur.code;if(cur.cycle){d.cycle=cur.cycle;const _x=new Date();_x.setMonth(_x.getMonth()+cur.cycle);d.review=_x.getTime()}else if(cur.review)d.review=cur.review}await db.doc("docs/"+id).set(d);docs.set(id,d);addLog(cur?"Updated":"New",f.name);res.push([cur?"upd":"new",f.name])}catch(e){res.push(["skip",f.name])}}
+  const d={title,ext,current:v,versions,ref:$('#asref').checked||(cur?!!cur.ref:false),folder:cur?(cur.folder||''):curFold};if(cur){if(cur.code)d.code=cur.code;if(cur.cycle){d.cycle=cur.cycle;const _x=new Date();_x.setMonth(_x.getMonth()+cur.cycle);d.review=_x.getTime()}else if(cur.review)d.review=cur.review}await db.doc("docs/"+id).set(d);docs.set(id,d);addLog(cur?"Updated":"New",f.name);res.push([cur?"upd":"new",f.name])}catch(e){res.push(["skip",f.name])}}
  $("#res").innerHTML=res.map(([s,n])=>`<span class="chip ${s}">${t(s)}: ${esc(n)}</span>`).join("");render()}
 const blobOf=async v=>{const s=await window.__assetText(v.aid),a=atob(s.trim()),u=new Uint8Array(a.length);for(let i=0;i<a.length;i++)u[i]=a.charCodeAt(i);return u};
 const pick=k=>{const[i,n]=k.split(":"),d=docs.get(i);return d&&(n===undefined?d.current:d.versions[+n])};
@@ -118,6 +129,7 @@ async function loadNames(){return;const ids=new Set();docs.forEach(d=>{ids.add(d
 async function sendReq(){if(!db)return bn(t('nodb'));const f=$('#rf').files[0],note=$('#rn').value.trim();if(!f&&!note)return;let file=null;try{if(f){if(f.size>14*1048576)return bn(t('big'));if(!assets)return bn(t('noup'));const up=await assets.upload(new Blob([await b64(f)],{type:'text/plain'}),{type:'text/plain'});file={aid:up.id,name:f.name,size:f.size}}
  await db.doc('req/'+Date.now()+'-'+Math.random().toString(36).slice(2,6)).set({at:Date.now(),by:me,kind:$('#rk').value,note,file,done:false});$('#rn').value='';$('#rf').value='';addLog('Request',f?f.name:note.slice(0,40))}catch(e){bn(t('skip'))}}
 document.onclick=async e=>{const el=e.target,g=x=>el.closest(x);
+ const op=g('[data-open]');if(op){curFold=op.dataset.open;pn='';render();return}
  if(el.dataset.ref){const d=docs.get(el.dataset.ref);if(d){const nd={...d,ref:!d.ref};await db.doc('docs/'+el.dataset.ref).set(nd);docs.set(el.dataset.ref,nd);addLog(nd.ref?'Reference':'Restored',d.current.name);render()}return}
  if(el.dataset.hist){tab='arch';pn='';$('#q').value=el.dataset.hist;return render()}
  if(el.dataset.pdel)return delForever(el.dataset.pdel);if(el.dataset.vdel)return delVersion(el.dataset.vdel);
@@ -126,6 +138,7 @@ document.onclick=async e=>{const el=e.target,g=x=>el.closest(x);
  if(el.id=='lo'){try{sessionStorage.removeItem('u')}catch(e){}location.reload();return}
  if(el.id=='rcsend')return sendRec();
  if(el.id=='usend')return addUser();
+ if(el.dataset.fadd)return addFolder((($('#fnew')||{}).value||'').trim());if(el.dataset.fdel)return delFolder(el.dataset.fdel);
  if(el.dataset.del)return trashItem('docs',el.dataset.del);
  if(el.dataset.delr)return trashItem('rec',el.dataset.delr);
  if(el.dataset.trs)return trashRestore(el.dataset.trs);
@@ -151,7 +164,7 @@ lang();
 (async()=>{const tm=setTimeout(()=>{if(!db){bn(t("nodb"));$('#lh').textContent=t('nodb')}},10000);
  db=await claude.use("db");assets=await claude.use("assets");U=await claude.use("user");try{me=U?await U.id():null}catch(e){}clearTimeout(tm);if(!db){$('#lh').textContent=t('nodb');return bn(t("nodb"))}if(!assets)bn(t("noup"));
  usersN=(await db.collection('users').limit(1).get()).size;$('#lh').textContent=!usersN&&U&&U.isOwner()?t('setup'):t('lh');
- db.collection('trash').onSnapshot(s=>{trash=new Map(s.docs.map(d=>[d.id,d.data()]));render()},()=>{});db.collection('rec').onSnapshot(s=>{recs=new Map(s.docs.map(d=>[d.id,d.data()]));render()},()=>{});db.collection('users').onSnapshot(s=>{usersL=s.docs.map(d=>({id:d.id,...d.data()}));usersN=usersL.length;render()},()=>{});
+ db.collection('fold').onSnapshot(s=>{folders=new Map(s.docs.map(d=>[d.id,d.data()]));render()},()=>{});db.collection('trash').onSnapshot(s=>{trash=new Map(s.docs.map(d=>[d.id,d.data()]));render()},()=>{});db.collection('rec').onSnapshot(s=>{recs=new Map(s.docs.map(d=>[d.id,d.data()]));render()},()=>{});db.collection('users').onSnapshot(s=>{usersL=s.docs.map(d=>({id:d.id,...d.data()}));usersN=usersL.length;render()},()=>{});
  try{const s=await window.__session();if(s&&s.name)enter(s.name,s.role)}catch(e){}
  db.collection("docs").onSnapshot(s=>{if(!first)s.docChanges().forEach(c=>{const d=c.doc.data();if(c.type!="removed"&&d&&d.current&&d.current.by&&d.current.by!==me)toast(t("live")+": "+d.current.name)});first=false;docs=new Map(s.docs.map(d=>[d.id,d.data()]));render();loadNames()},()=>bn(t("nodb")));
  db.collection("req").orderBy("at","desc").limit(100).onSnapshot(s=>{reqs=new Map(s.docs.map(d=>[d.id,d.data()]));render();loadNames()},()=>{});
@@ -453,7 +466,7 @@ label,.lk{font-size:14.5px}
 </style>
 <div id="home" data-lenis-prevent><div class="ht"><button id="hlang" type="button"></button><button id="hinv" type="button" style="display:none"></button><button id="hout" type="button"></button></div><div class="hl"><img alt="AMRAN"></div><h1 id="hh1"></h1><p class="hs" id="hsub"></p><p class="hwho" id="hwho"></p><div class="hg" id="hg"></div><div id="hd"></div><div class="hf">AMRAN ESTABLISHMENT L.L.C · SINCE 1978</div></div>
 <div id="st"><button class="bk" id="bk" type="button"></button><span style="flex:1"></span><button class="bk" id="sinv" type="button" style="display:none;order:5"></button><h2 id="sth"></h2><div id="ghost" aria-hidden="true"></div></div>
-<div class="mo" id="mm"><div class="md"><h3 id="mmh" style="margin-top:0"></h3><label id="mml1"></label><input id="mmc" dir="ltr" placeholder="HSE-PRO-001"><label id="mml2"></label><select id="mmy"></select><label id="mml3"></label><input id="mmd" type="date"><button class="pb" id="mms" type="button"></button><button class="pb g" id="mmx" type="button"></button></div></div>
+<div class="mo" id="mm"><div class="md"><h3 id="mmh" style="margin-top:0"></h3><label id="mml1"></label><input id="mmc" dir="ltr" placeholder="HSE-PRO-001"><label id="mml2"></label><select id="mmy"></select><label id="mml3"></label><input id="mmd" type="date"><label id="mmfl"></label><select id="mmf"></select><button class="pb" id="mms" type="button"></button><button class="pb g" id="mmx" type="button"></button></div></div>
 <div id="door" aria-hidden="true"><i></i><i></i><div class="dl"><div><img alt=""></div></div></div>
 <nav id="bnav" aria-label="app"><div class="bi"></div></nav>
 <script>
@@ -532,12 +545,12 @@ var mid=null;
 function openMeta(id){var d=docs.get(id);if(!d)return;mid=id;
  $h('#mmh').textContent=d.current.name;$h('#mml1').textContent=z('رمز المستند','Document code');$h('#mml2').textContent=z('دورة المراجعة','Review cycle');$h('#mml3').textContent=z('تاريخ المراجعة القادمة','Next review date');
  $h('#mmy').innerHTML=[[0,z('بدون','None')],[3,z('كل 3 أشهر','Every 3 months')],[6,z('كل 6 أشهر','Every 6 months')],[12,z('كل سنة','Every year')],[24,z('كل سنتين','Every 2 years')]].map(function(o){return '<option value="'+o[0]+'">'+o[1]+'</option>'}).join('');
- $h('#mmc').value=d.code||'';$h('#mmy').value=String(d.cycle||0);$h('#mmd').value=d.review?new Date(d.review).toISOString().slice(0,10):'';
+ $h('#mmc').value=d.code||'';$h('#mmy').value=String(d.cycle||0);$h('#mmd').value=d.review?new Date(d.review).toISOString().slice(0,10):'';$h('#mmfl').textContent=z('المجلد','Folder');$h('#mmf').innerHTML='<option value="">'+z('الجذر','Root')+'</option>'+fNames().map(function(n){return '<option value="'+esc(n)+'">'+esc(n)+'</option>'}).join('');$h('#mmf').value=d.folder||'';$h('#mmf').style.display=$h('#mmfl').style.display=role=='admin'?'':'none';
  $h('#mms').textContent=z('حفظ','Save');$h('#mmx').textContent=z('إلغاء','Cancel');$h('#mm').classList.add('on')}
 document.addEventListener('click',function(e){var m=e.target.closest&&e.target.closest('[data-meta]');if(m){openMeta(m.dataset.meta);return}
  if(e.target.closest&&e.target.closest('#mmx')){$h('#mm').classList.remove('on');return}
  if(e.target.closest&&e.target.closest('#mms')){var d=docs.get(mid);if(!d)return;var c=$h('#mmc').value.trim(),y=+$h('#mmy').value,v=$h('#mmd').value;
-  var u={code:c,cycle:y,review:v?new Date(v+'T00:00:00').getTime():0};
+  var u={code:c,cycle:y,review:v?new Date(v+'T00:00:00').getTime():0};if(role=='admin')u.folder=$h('#mmf').value;
   Promise.resolve(db.doc('docs/'+mid).update(u)).then(function(){docs.set(mid,Object.assign({},d,u));$h('#mm').classList.remove('on');render()}).catch(function(){$h('#mm').classList.remove('on')})}});
 document.addEventListener('change',function(e){if(e.target&&e.target.id=='mmy'){var y=+e.target.value;if(y){var x=new Date();x.setMonth(x.getMonth()+y);$h('#mmd').value=x.toISOString().slice(0,10)}else $h('#mmd').value=''}});
 /* ===== v2: dashboard page, bottom nav, section swap ===== */
