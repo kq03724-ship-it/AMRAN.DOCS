@@ -1,14 +1,15 @@
 /* AMRAN Documents: معاينة كـ PDF + اختيار صيغة التنزيل.
    يعتمد على الدوال العامة في الصفحة: pick() و blobOf() و save().
    ملف الأصل المرفوع لا يُعدَّل أبداً؛ التحويل يحدث داخل المتصفح فقط، ولا يُرسل أي ملف إلى خادم خارجي.
-   المكتبات مفتوحة المصدر ومجانية: pdf-lib (MIT) و html2pdf.js (MIT) و docx-preview (MIT) و SheetJS (Apache-2.0). */
+   المكتبات مفتوحة المصدر ومجانية: pdf-lib (MIT) و html2canvas (MIT) و jsPDF (MIT) و docx-preview (MIT) و SheetJS (Apache-2.0). */
 (function () {
   'use strict';
 
   var CDN = 'https://cdn.jsdelivr.net/npm/';
   var LIBS = {
     pdflib: [CDN + 'pdf-lib@1.17.1/dist/pdf-lib.min.js', function () { return window.PDFLib; }],
-    html2pdf: [CDN + 'html2pdf.js@0.10.2/dist/html2pdf.bundle.min.js', function () { return window.html2pdf; }],
+    html2canvas: [CDN + 'html2canvas@1.4.1/dist/html2canvas.min.js', function () { return window.html2canvas; }],
+    jspdf: [CDN + 'jspdf@2.5.1/dist/jspdf.umd.min.js', function () { return window.jspdf && window.jspdf.jsPDF; }],
     docx: [CDN + 'docx-preview@0.3.2/dist/docx-preview.min.js', function () { return window.docx; }],
     xlsx: [CDN + 'xlsx@0.18.5/dist/xlsx.full.min.js', function () { return window.XLSX; }]
   };
@@ -87,18 +88,29 @@
     });
   }
 
+  // يرسم المحتوى إلى صورة ثم يقسمها على صفحات A4 داخل PDF.
   function htmlToPdf(fill) {
-    return loadLib('html2pdf').then(function (html2pdf) {
+    return Promise.all([loadLib('html2canvas'), loadLib('jspdf')]).then(function (libs) {
+      var html2canvas = libs[0], JsPDF = libs[1];
       var host = h('div', 'vw-host');
       document.body.appendChild(host);
       return Promise.resolve(fill(host)).then(function () {
-        return html2pdf().set({
-          margin: 10,
-          image: { type: 'jpeg', quality: 0.95 },
-          html2canvas: { scale: 2, useCORS: true },
-          jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
-          pagebreak: { mode: ['css', 'legacy'] }
-        }).from(host).outputPdf('blob');
+        return html2canvas(host, { scale: 1.5, useCORS: true, backgroundColor: '#ffffff', windowWidth: 794 });
+      }).then(function (canvas) {
+        var pdf = new JsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
+        var margin = 8;
+        var imgW = 210 - margin * 2;
+        var pxPerMm = canvas.width / imgW;
+        var sliceH = Math.floor((297 - margin * 2) * pxPerMm);
+        for (var y = 0, first = true; y < canvas.height; y += sliceH, first = false) {
+          var part = h('canvas');
+          part.width = canvas.width;
+          part.height = Math.min(sliceH, canvas.height - y);
+          part.getContext('2d').drawImage(canvas, 0, y, canvas.width, part.height, 0, 0, canvas.width, part.height);
+          if (!first) pdf.addPage();
+          pdf.addImage(part.toDataURL('image/jpeg', 0.92), 'JPEG', margin, margin, imgW, part.height / pxPerMm);
+        }
+        return pdf.output('blob');
       }).finally(function () { host.remove(); });
     });
   }
