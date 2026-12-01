@@ -44,6 +44,9 @@
     return b;
   }
   function errText(e) { return (e && e.message) || String(e); }
+  // اللغة الحالية للصفحة (lang="en" للإنجليزية). النص العربي يبقى كما هو في النسخة العربية.
+  function en() { return document.documentElement.lang === 'en'; }
+  function tx(ar, english) { return en() ? english : ar; }
 
   function loadLib(key) {
     if (!loads[key]) {
@@ -52,9 +55,9 @@
         s.src = LIBS[key][0];
         s.onload = function () {
           var lib = LIBS[key][1]();
-          if (lib) resolve(lib); else reject(new Error('تعذّر تهيئة مكتبة المعاينة'));
+          if (lib) resolve(lib); else reject(new Error(tx('تعذّر تهيئة مكتبة المعاينة', 'Could not initialise the preview library')));
         };
-        s.onerror = function () { delete loads[key]; reject(new Error('تعذّر تحميل مكتبة المعاينة')); };
+        s.onerror = function () { delete loads[key]; reject(new Error(tx('تعذّر تحميل مكتبة المعاينة', 'Could not load the preview library'))); };
         document.head.appendChild(s);
       });
     }
@@ -144,7 +147,7 @@
     if (kind === 'image') return imageToPdf(name, bytes);
     if (kind === 'docx') return docxToPdf(bytes);
     if (kind === 'xlsx') return xlsxToPdf(bytes);
-    return Promise.reject(new Error('لا توجد نسخة PDF لهذا النوع من الملفات'));
+    return Promise.reject(new Error(tx('لا توجد نسخة PDF لهذا النوع من الملفات', 'No PDF version is available for this file type')));
   }
 
   // نسخة PDF مخزّنة مؤقتاً لكل مستند/نسخة حتى لا يُعاد التحويل عند كل فتح.
@@ -192,6 +195,7 @@
     var ov = h('div', 'vw-ov');
     ov.setAttribute('role', 'dialog');
     ov.setAttribute('aria-modal', 'true');
+    ov.style.direction = en() ? 'ltr' : 'rtl';
     ov.appendChild(box);
     document.body.appendChild(ov);
     var urls = [];
@@ -217,9 +221,9 @@
     box.appendChild(body);
     var shown = showBox(box);
     bar.appendChild(h('div', 'vw-title', v.name));
-    bar.appendChild(btn('تنزيل', 'p', function () { openPicker(key); }));
-    bar.appendChild(btn('إغلاق', '', shown.close));
-    body.appendChild(h('div', 'vw-msg', 'جارٍ تحضير المعاينة…'));
+    bar.appendChild(btn(tx('تنزيل', 'Download'), 'p', function () { openPicker(key); }));
+    bar.appendChild(btn(tx('إغلاق', 'Close'), '', shown.close));
+    body.appendChild(h('div', 'vw-msg', tx('جارٍ تحضير المعاينة…', 'Preparing preview…')));
 
     pdfFor(key, v).then(function (pdf) {
       var url = URL.createObjectURL(pdf);
@@ -229,14 +233,14 @@
       fr.src = url;
       fr.title = v.name;
       body.appendChild(fr);
-      var open = h('a', 'vw-btn', 'فتح في تبويب جديد');
+      var open = h('a', 'vw-btn', tx('فتح في تبويب جديد', 'Open in new tab'));
       open.href = url;
       open.target = '_blank';
       open.rel = 'noopener';
       bar.appendChild(open);
     }).catch(function (e) {
       body.innerHTML = '';
-      body.appendChild(h('div', 'vw-msg', 'تعذّرت المعاينة: ' + errText(e) + '. يمكنك تنزيل الملف من زر «تنزيل».'));
+      body.appendChild(h('div', 'vw-msg', tx('تعذّرت المعاينة: ' + errText(e) + '. يمكنك تنزيل الملف من زر «تنزيل».', 'Preview failed: ' + errText(e) + '. You can download the file with the Download button.')));
     });
   }
 
@@ -251,11 +255,11 @@
     var status = h('div', 'vw-status', '');
     var shown = showBox(box);
 
-    box.appendChild(h('h4', '', 'اختر صيغة التنزيل'));
+    box.appendChild(h('h4', '', tx('اختر صيغة التنزيل', 'Choose download format')));
     box.appendChild(h('div', 'vw-name', name));
 
     var options = [{
-      label: 'الملف الأصلي · ' + (ext.toUpperCase() || 'FILE'),
+      label: tx('الملف الأصلي · ', 'Original file · ') + (ext.toUpperCase() || 'FILE'),
       run: function () { return blobOf(v).then(function (bytes) { save(name, bytes); }); }
     }];
     if (kind === 'docx' || kind === 'xlsx' || kind === 'image') {
@@ -271,24 +275,26 @@
 
     options.forEach(function (o) {
       box.appendChild(btn(o.label, 'vw-opt', function () {
-        status.textContent = 'جارٍ التجهيز…';
+        status.textContent = tx('جارٍ التجهيز…', 'Preparing…');
         o.run().then(function () {
           shown.close();
         }).catch(function (e) {
-          status.textContent = 'تعذّر التحويل: ' + errText(e) + '. الملف الأصلي متاح دائماً.';
+          status.textContent = tx('تعذّر التحويل: ' + errText(e) + '. الملف الأصلي متاح دائماً.', 'Conversion failed: ' + errText(e) + '. The original file is always available.');
         });
       }));
     });
     box.appendChild(status);
-    box.appendChild(btn('إلغاء', '', shown.close));
+    box.appendChild(btn(tx('إلغاء', 'Cancel'), '', shown.close));
   }
 
   /* ---------- ربط الأزرار ---------- */
   // إضافة زر «عرض» بجانب كل زر «تنزيل» في الجدول، وتكرار ذلك عند كل إعادة رسم.
   function decorate(root) {
+    var label = tx('عرض', 'View');
+    root.querySelectorAll('button[data-view]').forEach(function (v) { if (v.textContent !== label) v.textContent = label; });
     root.querySelectorAll('button[data-dl]:not([data-vw])').forEach(function (b) {
       b.setAttribute('data-vw', '');
-      var v = h('button', b.className, 'عرض');
+      var v = h('button', b.className, tx('عرض', 'View'));
       v.type = 'button';
       v.setAttribute('data-view', b.getAttribute('data-dl'));
       b.parentNode.insertBefore(v, b);
