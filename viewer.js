@@ -165,7 +165,7 @@
       '.vw-body iframe{width:100%;height:100%;border:0}',
       '.vw-msg{padding:24px;text-align:center}',
       '.vw-status{margin-top:8px;color:#556;min-height:1em}',
-      '.vw-host{position:absolute;left:0;top:0;z-index:-1;width:794px;background:#fff;color:#000;padding:24px;font-size:12px}',
+      '.vw-host{position:absolute;left:0;top:0;z-index:0;width:794px;background:#fff;color:#000;padding:24px;font-size:12px}',
       '.vw-host table{border-collapse:collapse;margin-bottom:16px}',
       '.vw-host td,.vw-host th{border:1px solid #999;padding:3px 6px}',
       '.vw-host h3{font-size:15px;margin:14px 0 6px}',
