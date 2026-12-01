@@ -1,0 +1,299 @@
+/* AMRAN Documents: معاينة كـ PDF + اختيار صيغة التنزيل.
+   يعتمد على الدوال العامة في الصفحة: pick() و blobOf() و save().
+   ملف الأصل المرفوع لا يُعدَّل أبداً؛ التحويل يحدث داخل المتصفح فقط، ولا يُرسل أي ملف إلى خادم خارجي.
+   المكتبات مفتوحة المصدر ومجانية: pdf-lib (MIT) و html2pdf.js (MIT) و docx-preview (MIT) و SheetJS (Apache-2.0). */
+(function () {
+  'use strict';
+
+  var CDN = 'https://cdn.jsdelivr.net/npm/';
+  var LIBS = {
+    pdflib: [CDN + 'pdf-lib@1.17.1/dist/pdf-lib.min.js', function () { return window.PDFLib; }],
+    html2pdf: [CDN + 'html2pdf.js@0.10.2/dist/html2pdf.bundle.min.js', function () { return window.html2pdf; }],
+    docx: [CDN + 'docx-preview@0.3.2/dist/docx-preview.min.js', function () { return window.docx; }],
+    xlsx: [CDN + 'xlsx@0.18.5/dist/xlsx.full.min.js', function () { return window.XLSX; }]
+  };
+  var MIME = {
+    pdf: 'application/pdf',
+    docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp'
+  };
+  var loads = {};
+  var pdfCache = new Map(); // مفتاح المستند/النسخة -> Promise<Blob> لملف PDF
+
+  function extOf(name) { var m = /\.([^.]+)$/.exec(name || ''); return m ? m[1].toLowerCase() : ''; }
+  function baseOf(name) { return (name || 'document').replace(/\.[^.]+$/, ''); }
+  function kindOf(ext) {
+    if (ext === 'pdf') return 'pdf';
+    if (ext === 'docx') return 'docx';
+    if (ext === 'xlsx' || ext === 'xls') return 'xlsx';
+    if (MIME[ext]) return 'image';
+    return 'other';
+  }
+  function h(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  }
+  function btn(text, cls, fn) {
+    var b = h('button', 'vw-btn' + (cls ? ' ' + cls : ''), text);
+    b.type = 'button';
+    b.addEventListener('click', fn);
+    return b;
+  }
+  function errText(e) { return (e && e.message) || String(e); }
+
+  function loadLib(key) {
+    if (!loads[key]) {
+      loads[key] = new Promise(function (resolve, reject) {
+        var s = document.createElement('script');
+        s.src = LIBS[key][0];
+        s.onload = function () {
+          var lib = LIBS[key][1]();
+          if (lib) resolve(lib); else reject(new Error('تعذّر تهيئة مكتبة المعاينة'));
+        };
+        s.onerror = function () { delete loads[key]; reject(new Error('تعذّر تحميل مكتبة المعاينة')); };
+        document.head.appendChild(s);
+      });
+    }
+    return loads[key];
+  }
+
+  /* ---------- التحويل إلى PDF ---------- */
+  function imageToPdf(name, bytes) {
+    return loadLib('pdflib').then(function (L) {
+      return createImageBitmap(new Blob([bytes], { type: MIME[extOf(name)] })).then(function (bmp) {
+        var c = h('canvas');
+        c.width = bmp.width; c.height = bmp.height;
+        var ctx = c.getContext('2d');
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(0, 0, c.width, c.height);
+        ctx.drawImage(bmp, 0, 0);
+        return new Promise(function (res) { c.toBlob(res, 'image/jpeg', 0.92); });
+      }).then(function (jpg) {
+        return jpg.arrayBuffer();
+      }).then(function (buf) {
+        return L.PDFDocument.create().then(function (doc) {
+          return doc.embedJpg(new Uint8Array(buf)).then(function (img) {
+            var page = doc.addPage([img.width, img.height]);
+            page.drawImage(img, { x: 0, y: 0, width: img.width, height: img.height });
+            return doc.save();
+          });
+        });
+      }).then(function (out) {
+        return new Blob([out], { type: MIME.pdf });
+      });
+    });
+  }
+
+  function htmlToPdf(fill) {
+    return loadLib('html2pdf').then(function (html2pdf) {
+      var host = h('div', 'vw-host');
+      document.body.appendChild(host);
+      return Promise.resolve(fill(host)).then(function () {
+        return html2pdf().set({
+          margin: 10,
+          image: { type: 'jpeg', quality: 0.95 },
+          html2canvas: { scale: 2, useCORS: true },
+          jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
+          pagebreak: { mode: ['css', 'legacy'] }
+        }).from(host).outputPdf('blob');
+      }).finally(function () { host.remove(); });
+    });
+  }
+
+  function docxToPdf(bytes) {
+    return htmlToPdf(function (host) {
+      return loadLib('docx').then(function (docx) {
+        return docx.renderAsync(new Blob([bytes], { type: MIME.docx }), host);
+      });
+    });
+  }
+
+  function xlsxToPdf(bytes) {
+    return htmlToPdf(function (host) {
+      return loadLib('xlsx').then(function (X) {
+        var wb = X.read(bytes, { type: 'array' });
+        wb.SheetNames.forEach(function (sn) {
+          var sec = h('section');
+          sec.appendChild(h('h3', '', sn));
+          sec.insertAdjacentHTML('beforeend', X.utils.sheet_to_html(wb.Sheets[sn]));
+          host.appendChild(sec);
+        });
+      });
+    });
+  }
+
+  // يحوّل الملف إلى PDF للمعاينة. ملف PDF يُعاد كما هو.
+  function toPdf(name, bytes) {
+    var kind = kindOf(extOf(name));
+    if (kind === 'pdf') return Promise.resolve(new Blob([bytes], { type: MIME.pdf }));
+    if (kind === 'image') return imageToPdf(name, bytes);
+    if (kind === 'docx') return docxToPdf(bytes);
+    if (kind === 'xlsx') return xlsxToPdf(bytes);
+    return Promise.reject(new Error('لا توجد نسخة PDF لهذا النوع من الملفات'));
+  }
+
+  // نسخة PDF مخزّنة مؤقتاً لكل مستند/نسخة حتى لا يُعاد التحويل عند كل فتح.
+  function pdfFor(key, v) {
+    if (!pdfCache.has(key)) {
+      var p = blobOf(v).then(function (bytes) { return toPdf(v.name, bytes); });
+      pdfCache.set(key, p);
+      p.catch(function () { pdfCache.delete(key); });
+    }
+    return pdfCache.get(key);
+  }
+
+  /* ---------- واجهة النافذة ---------- */
+  function injectCss() {
+    if (document.getElementById('vw-css')) return;
+    var s = h('style');
+    s.id = 'vw-css';
+    s.textContent = [
+      '.vw-ov{position:fixed;inset:0;z-index:100000;background:rgba(10,20,30,.55);display:flex;align-items:center;justify-content:center;padding:12px;direction:rtl;font:14px system-ui,-apple-system,"Segoe UI",sans-serif}',
+      '.vw-box{background:#fff;color:#111;border-radius:12px;width:min(960px,100%);height:88vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 10px 40px rgba(0,0,0,.3)}',
+      '.vw-pick{height:auto;width:min(420px,100%);padding:18px}',
+      '.vw-pick h4{margin:0 0 6px;font-size:16px}',
+      '.vw-name{color:#556;word-break:break-all;margin-bottom:10px}',
+      '.vw-bar{display:flex;gap:8px;align-items:center;padding:10px 14px;border-bottom:1px solid #e3e7ec;flex-wrap:wrap}',
+      '.vw-title{flex:1;min-width:120px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+      '.vw-btn{border:1px solid #c5ccd6;background:#fff;color:#0d3b66;border-radius:8px;padding:6px 12px;cursor:pointer;font:inherit;text-decoration:none;display:inline-block}',
+      '.vw-btn.p{background:#0d3b66;color:#fff;border-color:#0d3b66}',
+      '.vw-opt{display:block;width:100%;margin:8px 0;text-align:start}',
+      '.vw-body{flex:1;position:relative;background:#f3f5f8;min-height:0}',
+      '.vw-body iframe{width:100%;height:100%;border:0}',
+      '.vw-msg{padding:24px;text-align:center}',
+      '.vw-status{margin-top:8px;color:#556;min-height:1em}',
+      '.vw-host{position:absolute;left:-10000px;top:0;width:794px;background:#fff;color:#000;padding:24px;font-size:12px}',
+      '.vw-host table{border-collapse:collapse;margin-bottom:16px}',
+      '.vw-host td,.vw-host th{border:1px solid #999;padding:3px 6px}',
+      '.vw-host h3{font-size:15px;margin:14px 0 6px}',
+      '@media (max-width:600px){.vw-box{height:92vh}.vw-title{order:-1;flex-basis:100%}}'
+    ].join('');
+    document.head.appendChild(s);
+  }
+
+  // يعرض صندوقاً فوق الصفحة؛ يُغلق بزر الإغلاق أو بمفتاح Escape أو بالنقر خارج النافذة.
+  function showBox(box) {
+    injectCss();
+    var ov = h('div', 'vw-ov');
+    ov.setAttribute('role', 'dialog');
+    ov.setAttribute('aria-modal', 'true');
+    ov.appendChild(box);
+    document.body.appendChild(ov);
+    var urls = [];
+    function close() {
+      document.removeEventListener('keydown', onKey);
+      ov.remove();
+      setTimeout(function () { urls.forEach(function (u) { URL.revokeObjectURL(u); }); }, 1000);
+    }
+    function onKey(e) { if (e.key === 'Escape') close(); }
+    document.addEventListener('keydown', onKey);
+    ov.addEventListener('click', function (e) { if (e.target === ov) close(); });
+    return { close: close, urls: urls };
+  }
+
+  // عرض الملف كـ PDF داخل الموقع، مع زر تنزيل.
+  function openViewer(key) {
+    var v = pick(key);
+    if (!v) return;
+    var bar = h('div', 'vw-bar');
+    var body = h('div', 'vw-body');
+    var box = h('div', 'vw-box');
+    box.appendChild(bar);
+    box.appendChild(body);
+    var shown = showBox(box);
+    bar.appendChild(h('div', 'vw-title', v.name));
+    bar.appendChild(btn('تنزيل', 'p', function () { openPicker(key); }));
+    bar.appendChild(btn('إغلاق', '', shown.close));
+    body.appendChild(h('div', 'vw-msg', 'جارٍ تحضير المعاينة…'));
+
+    pdfFor(key, v).then(function (pdf) {
+      var url = URL.createObjectURL(pdf);
+      shown.urls.push(url);
+      body.innerHTML = '';
+      var fr = h('iframe');
+      fr.src = url;
+      fr.title = v.name;
+      body.appendChild(fr);
+      var open = h('a', 'vw-btn', 'فتح في تبويب جديد');
+      open.href = url;
+      open.target = '_blank';
+      open.rel = 'noopener';
+      bar.appendChild(open);
+    }).catch(function (e) {
+      body.innerHTML = '';
+      body.appendChild(h('div', 'vw-msg', 'تعذّرت المعاينة: ' + errText(e) + '. يمكنك تنزيل الملف من زر «تنزيل».'));
+    });
+  }
+
+  // نافذة اختيار صيغة التنزيل حسب نوع الملف.
+  function openPicker(key) {
+    var v = pick(key);
+    if (!v) return;
+    var name = v.name;
+    var ext = extOf(name);
+    var kind = kindOf(ext);
+    var box = h('div', 'vw-box vw-pick');
+    var status = h('div', 'vw-status', '');
+    var shown = showBox(box);
+
+    box.appendChild(h('h4', '', 'اختر صيغة التنزيل'));
+    box.appendChild(h('div', 'vw-name', name));
+
+    var options = [{
+      label: 'الملف الأصلي · ' + (ext.toUpperCase() || 'FILE'),
+      run: function () { return blobOf(v).then(function (bytes) { save(name, bytes); }); }
+    }];
+    if (kind === 'docx' || kind === 'xlsx' || kind === 'image') {
+      options.push({
+        label: 'PDF',
+        run: function () {
+          return pdfFor(key, v)
+            .then(function (pdf) { return pdf.arrayBuffer(); })
+            .then(function (buf) { save(baseOf(name) + '.pdf', new Uint8Array(buf)); });
+        }
+      });
+    }
+
+    options.forEach(function (o) {
+      box.appendChild(btn(o.label, 'vw-opt', function () {
+        status.textContent = 'جارٍ التجهيز…';
+        o.run().then(function () {
+          shown.close();
+        }).catch(function (e) {
+          status.textContent = 'تعذّر التحويل: ' + errText(e) + '. الملف الأصلي متاح دائماً.';
+        });
+      }));
+    });
+    box.appendChild(status);
+    box.appendChild(btn('إلغاء', '', shown.close));
+  }
+
+  /* ---------- ربط الأزرار ---------- */
+  // إضافة زر «عرض» بجانب كل زر «تنزيل» في الجدول، وتكرار ذلك عند كل إعادة رسم.
+  function decorate(root) {
+    root.querySelectorAll('button[data-dl]:not([data-vw])').forEach(function (b) {
+      b.setAttribute('data-vw', '');
+      var v = h('button', b.className, 'عرض');
+      v.type = 'button';
+      v.setAttribute('data-view', b.getAttribute('data-dl'));
+      b.parentNode.insertBefore(v, b);
+    });
+  }
+
+  // التقاط النقرات قبل تطبيق الصفحة: «عرض» تفتح المعاينة، و«تنزيل» تفتح اختيار الصيغة.
+  document.addEventListener('click', function (e) {
+    var b = e.target && e.target.closest && e.target.closest('button[data-view],button[data-dl]');
+    if (!b) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (b.hasAttribute('data-view')) openViewer(b.getAttribute('data-view'));
+    else openPicker(b.getAttribute('data-dl'));
+  }, true);
+
+  decorate(document);
+  new MutationObserver(function () { decorate(document); })
+    .observe(document.body, { childList: true, subtree: true });
+})();
