@@ -12,10 +12,16 @@
   var meta = function (u) { var m = (u && u.app_metadata) || {}; return { id: u && u.id, name: m.name || '', role: m.role || 'user' }; };
   var cur = null, ch = null, listeners = new Set();
 
-  async function fetchRows(q) {
-    var r = sb.from('kv').select('id,data,updated_at').eq('coll', q.c).order('updated_at', { ascending: false }).limit(3000);
-    var res = await r; if (res.error) throw res.error;
-    var rows = res.data || [];
+  // Download a whole collection once. Each listener then keeps its own cache and
+  // updates it from realtime events, instead of re-downloading the collection after every change.
+  async function fetchRows(c) {
+    var res = await sb.from('kv').select('id,data,updated_at').eq('coll', c).order('updated_at', { ascending: false }).limit(3000);
+    if (res.error) throw res.error;
+    return res.data || [];
+  }
+  // Apply a listener's sort order and limit to its cached rows.
+  function shape(rows, q) {
+    rows = rows.slice().sort(function (x, y) { return x.updated_at < y.updated_at ? 1 : x.updated_at > y.updated_at ? -1 : 0; });
     if (q.o) { var f = q.o[0], d = q.o[1] === 'desc' ? -1 : 1; rows.sort(function (a, b) { var x = a.data[f], y = b.data[f]; return (x > y ? 1 : x < y ? -1 : 0) * d; }); }
     if (q.l) rows = rows.slice(0, q.l);
     return rows;
@@ -32,17 +38,44 @@
       }
     };
   }
+  function entry(r) { return { id: r.id, data: r.data, updated_at: r.updated_at, s: JSON.stringify(r.data) }; }
+  function emit(L) {
+    var rows = shape(Array.from(L.cache.values()), L.q);
+    L.cb(snap(rows, L.prev));
+    L.prev = new Map(rows.map(function (r) { return [r.id, r.s]; }));
+  }
   async function run(L) {
     try {
-      var rows = await fetchRows(L.q), s = snap(rows, L.prev);
-      L.cb(s);
-      L.prev = new Map(rows.map(function (r) { return [r.id, JSON.stringify(r.data)]; }));
+      var rows = await fetchRows(L.q.c);
+      L.cache = new Map(rows.map(function (r) { return [r.id, entry(r)]; }));
+      emit(L);
     } catch (e) { if (L.err) L.err(e); }
+  }
+  // Apply one realtime change to a listener's cache. Returns false when the payload
+  // lacks the needed fields, in which case the caller re-downloads the collection.
+  function applyChange(L, p) {
+    if (!L.cache) return false;
+    var n = p.new, o = p.old;
+    if (n && n.id != null && n.coll === L.q.c && n.data && typeof n.data === 'object') {
+      L.cache.set(n.id, entry({ id: n.id, data: n.data, updated_at: n.updated_at }));
+      return true;
+    }
+    if (o && o.id != null && o.coll != null) {
+      if (o.coll === L.q.c) L.cache.delete(o.id);
+      return true;
+    }
+    return false;
+  }
+  // Coalesce bursts of changes into one UI update (30 ms), or one download (150 ms) when needed.
+  function scheduleEmit(L) {
+    clearTimeout(L.t);
+    if (L.refetch) { L.t = setTimeout(function () { L.refetch = false; run(L); }, 150); return; }
+    L.t = setTimeout(function () { if (L.cache) emit(L); }, 30);
   }
   function Q(c) { this.c = c; this.o = null; this.l = null; }
   Q.prototype.orderBy = function (f, d) { this.o = [f, d || 'asc']; return this; };
   Q.prototype.limit = function (n) { this.l = n; return this; };
-  Q.prototype.get = async function () { return snap(await fetchRows(this), new Map()); };
+  Q.prototype.get = async function () { return snap(shape(await fetchRows(this.c), this), new Map()); };
   Q.prototype.onSnapshot = function (cb, err) { var L = { q: this, cb: cb, err: err, prev: new Map() }; listeners.add(L); run(L); return function () { listeners.delete(L); }; };
 
   function D(p) { var i = p.indexOf('/'); this.c = p.slice(0, i); this.id = p.slice(i + 1); }
@@ -67,7 +100,11 @@
     if (ch) sb.removeChannel(ch);
     ch = sb.channel('kv-' + Date.now()).on('postgres_changes', { event: '*', schema: 'public', table: 'kv' }, function (p) {
       var c = (p.new && p.new.coll) || (p.old && p.old.coll);
-      listeners.forEach(function (L) { if (!c || L.q.c === c) { clearTimeout(L.t); L.t = setTimeout(function () { run(L); }, 150); } });
+      listeners.forEach(function (L) {
+        if (c && L.q.c !== c) return;
+        if (!applyChange(L, p)) L.refetch = true;
+        scheduleEmit(L);
+      });
     }).subscribe();
     listeners.forEach(run);
   }
