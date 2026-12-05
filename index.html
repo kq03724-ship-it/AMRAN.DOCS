@@ -91,8 +91,9 @@ function dGet(id){const el=$(id);if(!el)return '';if(el.type==="date")return el.
 function dStyle(el){if(L=="ar"){el.type="date";el.lang="ar";el.removeAttribute("dir");el.removeAttribute("placeholder")}else{el.type="text";el.lang="en-GB";el.dir="ltr";el.placeholder="dd/mm/yyyy"}}
 function dSet(id,iso){const el=$(id);if(!el)return;dStyle(el);el.value=iso?(el.type==="date"?iso:iso.slice(8,10)+'/'+iso.slice(5,7)+'/'+iso.slice(0,4)):''}
 function dateFields(){['#rdt','#mmd'].forEach(id=>{const el=$(id);if(!el)return;const iso=dGet(id)||'';dSet(id,iso)})}
+function schedRender(){if(schedRender.p)return;schedRender.p=true;setTimeout(function(){schedRender.p=false;render()},0)}
 function fileUI(){document.querySelectorAll("[data-pick]").forEach(b=>{const i=document.getElementById(b.dataset.pick),n=document.querySelector('[data-fn="'+b.dataset.pick+'"]');b.textContent=t("chooseFile");b.onclick=()=>i.click();i.onchange=()=>fileUI();if(n)n.textContent=i.files&&i.files[0]?i.files[0].name:t("noFile")})}
-function lang(){document.documentElement.lang=L;document.documentElement.dir=L=="ar"?"rtl":"ltr";dateFields();$("#lang").textContent=L=="ar"?"EN":"عربي";document.querySelectorAll("[data-t]").forEach(e=>e.textContent=t(e.dataset.t));$("#q").placeholder=t("search");$("#rn").placeholder=t("rnote");$('#ln').placeholder=t('ln');$('#lc').placeholder=t('lc');$('#un').placeholder=t('ln');$('#uc').placeholder=t('lc');$('#rcu').placeholder=t('other');$('#lg img').src=$('.logo img').src;fillCats();fileUI();render()}
+function lang(){document.documentElement.lang=L;document.documentElement.dir=L=="ar"?"rtl":"ltr";dateFields();$("#lang").textContent=L=="ar"?"EN":"عربي";document.querySelectorAll("[data-t]").forEach(e=>e.textContent=t(e.dataset.t));$("#q").placeholder=t("search");$("#rn").placeholder=t("rnote");$('#ln').placeholder=t('ln');$('#lc').placeholder=t('lc');$('#un').placeholder=t('ln');$('#uc').placeholder=t('lc');$('#rcu').placeholder=t('other');$('#lg img').src=$('.logo img').src;fillCats();fileUI();if(window.__build)window.__build();render()}
 let folders=new Map(),curFold='';
 const fidOf=n=>encodeURIComponent(n).replace(/%/g,'~').replace(/[!'()*]/g,'_').slice(0,150);
 const fNames=()=>[...new Set([...folders.values()].map(f=>f.name).concat([...docs.values()].map(d=>d.folder).filter(Boolean)))].sort();
@@ -111,7 +112,7 @@ function render(){const q=$("#q").value.toLowerCase(),all=[...docs.entries()].ma
   h=r.length?`<div class="fl">`+r.map(d=>fileRow({cls:'fi-cur',ext:d.ext,name:d.current.name,status:`<span class="st ok">✔ ${t("valid")}</span>`,extra:window.metaB?metaB(d):"",meta:[d.current.rev?`<span class="rv">${esc(d.current.rev)}</span>`:"",`${fd(d.current.at)}${names[d.current.by]?" · "+esc(names[d.current.by]):""}`,`${fs(d.current.size)}`],lead:`<input type="checkbox" class="fi-sel" aria-label="${esc(d.current.name)}" data-sel="${esc(d.id)}" ${sel.has(d.id)?"checked":""}>`,actions:`${d.versions.length?`<span class="pv" data-hist="${esc(d.title)}" style="cursor:pointer">${d.versions.length} ${t("pv")} ›</span>`:""}<button class="lk" data-dl="${esc(d.id)}">${t("dl")}</button>${icb(L=='en'?'Edit':'تعديل',`data-meta="${esc(d.id)}"`,'<i class="ic ic-edit"></i>')}${icb(t('refmv'),`data-ref="${esc(d.id)}"`,'📚')}${icb(L=='en'?'Delete':'حذف',`data-del="${esc(d.id)}" style="color:#d64545"`,'🗑')}`})).join("")+`</div>`:`<div class="em">${t("ec")}</div>`}
  if(tab=="cur")h=folderBar(q)+h;
  if(tab=="arch"){const r=all.filter(d=>d.versions.length&&(d.title+d.versions.map(v=>v.name).join()).toLowerCase().includes(q));
-  h=r.length?r.map(d=>`<div class="grp ${q?"open":""}"><div class="gh">📁 ${esc(d.title)} <span class="pv">${d.versions.length} ${t("vs")}</span></div><div class="gb"><div class="fl">${d.versions.map((v,i)=>fileRow({cls:'fi-obs',ext:d.ext,name:v.name,status:`<span class="st bad">✖ ${t("obsolete")}</span>`,meta:[fd(v.archivedAt),fs(v.size),names[v.by]?esc(names[v.by]):""],actions:`<button class="lk" data-dl="${esc(d.id)}:${i}">${t("dl")}</button><button class="lk" data-rs="${esc(d.id)}:${i}">${t("rs")}</button>${icb(L=='en'?'Delete':'حذف',`data-vdel="${esc(d.id)}:${i}" style="color:#d64545"`,'🗑')}`})).join("")}</div></div>`).join(""):`<div class="em">${t("ea")}</div>`}
+  h=r.length?r.map(d=>`<div class="grp ${q?"open":""}"><div class="gh">📁 ${esc(catL(d.title))} <span class="pv">${d.versions.length} ${t("vs")}</span></div><div class="gb"><div class="fl">${d.versions.map((v,i)=>fileRow({cls:'fi-obs',ext:d.ext,name:v.name,status:`<span class="st bad">✖ ${t("obsolete")}</span>`,meta:[fd(v.archivedAt),fs(v.size),names[v.by]?esc(names[v.by]):""],actions:`<button class="lk" data-dl="${esc(d.id)}:${i}">${t("dl")}</button><button class="lk" data-rs="${esc(d.id)}:${i}">${t("rs")}</button>${icb(L=='en'?'Delete':'حذف',`data-vdel="${esc(d.id)}:${i}" style="color:#d64545"`,'🗑')}`})).join("")}</div></div>`).join(""):`<div class="em">${t("ea")}</div>`}
  if(tab=="act")h=logs.length?logs.map(l=>`<div class="lg"><b>${t(l.action)}</b> · ${esc(l.name)}<br><small style="color:var(--mut)">${fd(l.at)}</small></div>`).join(""):`<div class="em">${t("el")}</div>`;
  if(tab=='rec'){const r=[...recs.entries()].map(([id,x])=>({id,...x})).filter(x=>(x.cat+x.note+(x.file?x.file.name:'')).toLowerCase().includes(q)).sort((a,b)=>b.at-a.at);h=r.length?r.map(x=>`<div class="rc"><div class="rc-h"><span class="pv rc-cat">${esc(x.cat)}</span><time class="rc-d">${esc(x.date||'')}</time></div><div class="rc-m">${esc(names[x.by])} · ${fd(x.at)}</div>${x.note?`<p class="rc-n">${esc(x.note)}</p>`:''}<div class="rc-f">${x.file?fileRow({ext:extOf(x.file.name),name:x.file.name,meta:[x.file.size?fs(x.file.size):""],actions:`<button class="lk" data-rfdl="${esc(x.id)}">${t("dl")}</button>`}):''}<button class="lk rc-del" data-delr="${esc(x.id)}">🗑</button></div></div>`).join(''):`<div class="em">${t('norec')}</div>`}
  if(tab=='trash'){const r=[...trash.entries()].map(([id,x])=>({id,...x})).sort((a,b)=>b.at-a.at);h=(r.length&&role=='admin'?`<div class="rc"><button class="lk" data-tempty="1" style="color:#d64545">${t('emptytr')}</button></div>`:'')+(r.length?'<div class="fl">'+r.map(x=>fileRow({cls:'fi-del',ext:extOf(x.name),name:x.name,status:'<span class="st bad">🗑</span>',meta:[esc(names[x.by]),fd(x.at)],actions:`<button class="lk" data-trs="${esc(x.id)}">${t('rs')}</button>${role=='admin'?`<button class="lk" data-tdel="${esc(x.id)}" style="color:#d64545">${t('forever')}</button>`:''}`})).join('')+'</div>':`<div class="em">${t('etrash')}</div>`)}
@@ -140,7 +141,8 @@ async function share(k){if(k=="x")return $("#mo").classList.remove("on");
  const body=$("#mg").value;if(k=="mail")open("mailto:?subject="+encodeURIComponent(t("subj"))+"&body="+encodeURIComponent(body));if(k=="wa")open("https://wa.me/?text="+encodeURIComponent(body));
  names.forEach(n=>addLog("Shared",n));$("#mo").classList.remove("on");sel.clear();render()}
 const CATS=[['Inspection','تفتيش'],['Monthly Report','تقرير شهري'],['Near Miss','حادث وشيك'],['Incident Report','تقرير حادث'],['Toolbox Talk','اجتماع سلامة'],['Permit to Work (PTW)','تصريح عمل'],['JSA / Risk Assessment','تحليل مخاطر'],['Audit','تدقيق'],['Training Record','سجل تدريب'],['Emergency Drill','تمرين طوارئ'],['Waste Record','سجل نفايات'],['Corrective Action','إجراء تصحيحي']];
-function fillCats(){const s=$('#rcat'),v=s.value;s.innerHTML=CATS.map(c=>`<option value="${c[0]}">${L=='ar'?c[1]+' · '+c[0]:c[0]}</option>`).join('')+`<option value="__o">${t('other')}</option>`;if(v)s.value=v}
+function catL(x){if(L!='ar')return x;const c=CATS.find(c=>c[0]==x);return c?c[1]:x}
+function fillCats(){const s=$('#rcat'),v=s.value;s.innerHTML=CATS.map(c=>`<option value="${c[0]}">${L=='ar'?c[1]:c[0]}</option>`).join('')+`<option value="__o">${t('other')}</option>`;if(v)s.value=v}
 $('#rcat').onchange=e=>{$('#rcu').style.display=e.target.value=='__o'?'inline-block':'none'};$('#lc').onkeydown=e=>{if(e.key=='Enter')login()};
 const hs=async(n,c)=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(n.toLowerCase().trim()+':'+c)))].map(x=>x.toString(16).padStart(2,'0')).join('');
 const uid=n=>encodeURIComponent(n.toLowerCase().trim()).replace(/%/g,'~').replace(/[!'()*]/g,'_').slice(0,100);
@@ -206,11 +208,11 @@ lang();
 (async()=>{const tm=setTimeout(()=>{if(!db){bn(t("nodb"));$('#lh').textContent=t('nodb')}},10000);
  db=await claude.use("db");assets=await claude.use("assets");U=await claude.use("user");try{me=U?await U.id():null}catch(e){}clearTimeout(tm);if(!db){$('#lh').textContent=t('nodb');return bn(t("nodb"))}if(!assets)bn(t("noup"));
  usersN=(await db.collection('users').limit(1).get()).size;$('#lh').textContent=!usersN&&U&&U.isOwner()?t('setup'):t('lh');
- db.collection('fold').onSnapshot(s=>{folders=new Map(s.docs.map(d=>[d.id,d.data()]));render()},()=>{});db.collection('trash').onSnapshot(s=>{trash=new Map(s.docs.map(d=>[d.id,d.data()]));render()},()=>{});db.collection('rec').onSnapshot(s=>{recs=new Map(s.docs.map(d=>[d.id,d.data()]));render()},()=>{});db.collection('users').onSnapshot(s=>{usersL=s.docs.map(d=>({id:d.id,...d.data()}));usersN=usersL.length;render()},()=>{});
+ db.collection('fold').onSnapshot(s=>{folders=new Map(s.docs.map(d=>[d.id,d.data()]));schedRender()},e=>console.error('fold',e));db.collection('trash').onSnapshot(s=>{trash=new Map(s.docs.map(d=>[d.id,d.data()]));schedRender()},e=>console.error('trash',e));db.collection('rec').onSnapshot(s=>{recs=new Map(s.docs.map(d=>[d.id,d.data()]));schedRender()},e=>console.error('rec',e));db.collection('users').onSnapshot(s=>{usersL=s.docs.map(d=>({id:d.id,...d.data()}));usersN=usersL.length;schedRender()},e=>console.error('users',e));
  try{const s=await window.__session();if(s&&s.name)enter(s.name,s.role)}catch(e){}
- db.collection("docs").onSnapshot(s=>{if(!first)s.docChanges().forEach(c=>{const d=c.doc.data();if(c.type!="removed"&&d&&d.current&&d.current.by&&d.current.by!==me)toast(t("live")+": "+d.current.name)});first=false;docs=new Map(s.docs.map(d=>[d.id,d.data()]));render();loadNames()},()=>bn(t("nodb")));
- db.collection("req").orderBy("at","desc").limit(100).onSnapshot(s=>{reqs=new Map(s.docs.map(d=>[d.id,d.data()]));render();loadNames()},()=>{});
- db.collection("log").orderBy("at","desc").limit(100).onSnapshot(s=>{logs=s.docs.map(d=>d.data());render();loadNames()},()=>{})})();
+ db.collection("docs").onSnapshot(s=>{if(!first)s.docChanges().forEach(c=>{const d=c.doc.data();if(c.type!="removed"&&d&&d.current&&d.current.by&&d.current.by!==me)toast(t("live")+": "+d.current.name)});first=false;docs=new Map(s.docs.map(d=>[d.id,d.data()]));schedRender();loadNames()},()=>bn(t("nodb")));
+ db.collection("req").orderBy("at","desc").limit(100).onSnapshot(s=>{reqs=new Map(s.docs.map(d=>[d.id,d.data()]));schedRender();loadNames()},e=>console.error('docs',e));
+ db.collection("log").orderBy("at","desc").limit(100).onSnapshot(s=>{logs=s.docs.map(d=>d.data());schedRender();loadNames()},e=>console.error('log',e))})();
 </script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/ScrollTrigger.min.js"></script>
@@ -513,7 +515,7 @@ label,.lk{font-size:14.5px}
 <nav id="bnav" aria-label="app"><div class="bi"></div></nav>
 <script>
 (function(){
-var SECS=['dash','cur','arch','req','rec','trash','act','usr'],GH={dash:'DASHBOARD',cur:'CURRENT',arch:'REFERENCE',req:'REQUESTS',rec:'RECORDS',trash:'TRASH',act:'ACTIVITY',usr:'USERS'};
+var SECS=['dash','cur','arch','req','rec','trash','act','usr'],GHA={dash:'لوحة التحليل',cur:'السارية',arch:'المرجع',req:'الطلبات',rec:'السجلات',trash:'المحذوفات',act:'النشاط',usr:'المستخدمون'},GH={dash:'DASHBOARD',cur:'CURRENT',arch:'REFERENCE',req:'REQUESTS',rec:'RECORDS',trash:'TRASH',act:'ACTIVITY',usr:'USERS'};
 var $h=function(s){return document.querySelector(s)},B=document.body,home=false,busy=false;
 var RM=window.matchMedia&&matchMedia('(prefers-reduced-motion:reduce)').matches;
 function cnt(k){try{
@@ -544,7 +546,7 @@ function door(fn){
 }
 function showHome(){document.title='AMRAN Document Control';home=true;B.classList.remove('sc');B.removeAttribute('data-s');B.classList.add('hm');build();buildNav();scrollTo(0,0)}
 function showSec(k){home=false;B.classList.remove('hm');B.classList.add('sc');B.setAttribute('data-s',k);tab=k;pn='';dashAnim=(k=='dash');render();document.title='AMRAN · '+lab(k);
- $h('#sth').innerHTML='<i class="ic ic-'+k+'"></i>'+lab(k);$h('#ghost').textContent=GH[k];build();buildNav();scrollTo(0,0)}
+ $h('#sth').innerHTML='<i class="ic ic-'+k+'"></i>'+lab(k);$h('#ghost').textContent=(L=='ar'?GHA[k]:GH[k]);build();buildNav();scrollTo(0,0)}
 function go(k){if(busy)return;door(function(){showSec(k);try{history.pushState({s:k},'')}catch(e){}})}
 function back(){if(busy)return;door(function(){showHome()})}
 document.addEventListener('click',function(e){var x=e.target.closest&&e.target.closest('[data-go]');if(x&&x.closest('#home')){go(x.dataset.go);return}
@@ -680,7 +682,7 @@ document.addEventListener('click',function(e){var b=e.target.closest&&e.target.c
 function intro(){if(RM||!Element.prototype.animate)return;var st=$h('#st');if(st)st.animate([{opacity:0,transform:'translateY(-14px)'},{opacity:1,transform:'none'}],{duration:480,easing:'cubic-bezier(.2,.7,.2,1)'});
  [].slice.call(document.querySelectorAll('main > *')).filter(function(e){return e.offsetParent!==null}).slice(0,8).forEach(function(e,i){e.animate([{opacity:0,transform:'translateY(18px)'},{opacity:1,transform:'none'}],{duration:560,delay:120+i*70,easing:'cubic-bezier(.2,.7,.2,1)',fill:'backwards'})})}
 
-window.__home=showHome;
+window.__home=showHome;window.__build=build;
 var lg=$h('#lg');if(lg&&getComputedStyle(lg).display=='none'&&me){showHome()}
 })();
 
