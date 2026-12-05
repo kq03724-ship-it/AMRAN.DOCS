@@ -595,7 +595,7 @@ function dash(){var el=$h('#hd');if(!el)return;
 var mid=null;
 function openMeta(id){var d=docs.get(id);if(!d)return;mid=id;
  $h('#mmh').textContent=d.current.name;$h('#mml1').textContent=z('رمز المستند','Document code');$h('#mml2').textContent=z('دورة المراجعة','Review cycle');$h('#mml3').textContent=z('تاريخ المراجعة القادمة','Next review date');
- $h('#mmy').innerHTML=[[0,z('بدون','None')],[3,z('كل 3 أشهر','Every 3 months')],[6,z('كل 6 أشهر','Every 6 months')],[12,z('كل سنة','Every year')],[24,z('كل سنتين','Every 2 years')]].map(function(o){return '<option value="'+o[0]+'">'+o[1]+'</option>'}).join('');
+ $h('#mmy').innerHTML=[[0,z('بدون','None')],[3,z('كل 3 أشهر','Every 3 months')],[6,z('كل 6 أشهر','Every 6 months')],[12,z('كل سنة','Every year')],[24,z('كل سنتين','Every 2 years')],[36,z('كل 3 سنوات','Every 3 years')],[60,z('كل 5 سنوات','Every 5 years')]].map(function(o){return '<option value="'+o[0]+'">'+o[1]+'</option>'}).join('');
  $h('#mmc').value=d.code||'';$h('#mmy').value=String(d.cycle||0);dSet('#mmd',d.review?new Date(d.review).toISOString().slice(0,10):'');$h('#mmfl').textContent=z('المجلد','Folder');$h('#mmf').innerHTML='<option value="">'+z('الجذر','Root')+'</option>'+fNames().map(function(n){return '<option value="'+esc(n)+'">'+esc(n)+'</option>'}).join('');$h('#mmf').value=d.folder||'';$h('#mmf').style.display=$h('#mmfl').style.display=role=='admin'?'':'none';
  $h('#mms').textContent=z('حفظ','Save');$h('#mmx').textContent=z('إلغاء','Cancel');$h('#mm').classList.add('on')}
 document.addEventListener('click',function(e){var m=e.target.closest&&e.target.closest('[data-meta]');if(m){openMeta(m.dataset.meta);return}
